@@ -65,7 +65,14 @@ function gradeReview(sid,index,answer){
     const q=data_().find(x=>x.id===item.id&&x.code===item.code);
     if(ri<1||!q||!q.ready)throw Error('Вопрос изменился. Обнови тренировку.');
     const b=q.bank,r=all[ri],type=String(b[2]),existing=reviews.getDataRange().getValues().find(row=>String(row[8])===key);
-    if(existing)return {ok:existing[3]==='know',correct:String(existing[6]),explanation:String(b[10]),points:q.points,due:iso_(existing[4])};
+    if(existing){
+      const last=reviews.getDataRange().getValues().filter(row=>String(row[1])===item.id).pop();
+      if(last&&String(last[8])===key&&iso_(r[10])<=iso_(existing[0])){
+        mistakes.getRange(ri+1,8,1,5).setValues([[Number(existing[9]),iso_(existing[4]),r[9],iso_(existing[0]),Number(existing[10])]]);
+        SpreadsheetApp.flush();
+      }
+      return {ok:existing[3]==='know',correct:String(existing[6]),explanation:String(b[10]),points:q.points,due:iso_(existing[4])};
+    }
     const outcome=reviewOutcome(type,answer,b[8],r[7],r[11],today_());
     const correct=formatAnswer_(type,b[8]),selected=formatAnswer_(type,answer);
     // Append first: duplicate attempt IDs are checked on retry. Do not edit unrelated columns.
@@ -73,5 +80,61 @@ function gradeReview(sid,index,answer){
     mistakes.getRange(ri+1,8,1,5).setValues([[outcome.stage,outcome.due,r[9],today_(),outcome.wrong]]);
     SpreadsheetApp.flush();
     return {ok:outcome.ok,correct,explanation:String(b[10]),points:q.points,due:outcome.due};
+  }finally{lock.releaseLock();}
+}
+
+function safeText_(value){const s=String(value||'').trim().slice(0,2000);return /^[=+\-@]/.test(s)?"'"+s:s;}
+function manualQueue(){
+  return data_().filter(q=>!q.ready&&q.status!=='closed').map(q=>({code:q.code,note:q.note,source:q.source}));
+}
+function savePractice(program,correct,points,requestId){
+  if(!['school','special'].includes(program)||!/^[a-z0-9-]{12,80}$/.test(String(requestId)))throw Error('Некорректная запись.');
+  if(!/^\d+$/.test(String(correct))||!/^\d+$/.test(String(points)))throw Error('Введи целые числа.');
+  correct=Number(correct);points=Number(points);
+  if(correct<0||correct>30||points<2*(30-correct)||points>5*(30-correct))throw Error('Баллы не соответствуют числу ошибок из 30 вопросов.');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const ss=db_(),rs=ss.getSheetByName('Results'),pl=ss.getSheetByName('Plan'),d=today_(),id='unified:'+requestId;
+    if(rs.getDataRange().getValues().some(r=>String(r[8])===id))return {ok:true};
+    const all=pl.getDataRange().getValues(),i=all.findIndex((r,i)=>i>0&&iso_(r[0])===d),p=all[i];
+    rs.appendRow([new Date(),d,p?p[1]:'',program,correct,points,'','Тематическая тренировка; не официальный экзамен.',id]);
+    if(p&&!/только ошибки/i.test(String(p[2]))){
+      const offset=program==='school'?0:1,done=p[6+offset];
+      if(!(done===true||String(done).toUpperCase()==='TRUE')){
+        pl.getRange(i+1,7+offset).setValue(true);
+        pl.getRange(i+1,9+offset).setValue(correct);
+        pl.getRange(i+1,11+offset).setValue(points);
+      }
+    }
+    SpreadsheetApp.flush();return {ok:true};
+  }finally{lock.releaseLock();}
+}
+function registerScreenshot(code,note,dataUrl,requestId){
+  code=String(code||'').trim().toUpperCase();
+  if(!/^\d\.\d\.\d{2}-\d{3}(?:-[A-Z0-9]+)?$/.test(code))throw Error('Укажи номер вопроса, например 1.4.40-012.');
+  if(!/^[a-z0-9-]{12,80}$/.test(String(requestId)))throw Error('Некорректный идентификатор.');
+  const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if(!m||m[2].length>5600000)throw Error('Допустимы PNG, JPEG, WEBP до 4 МБ.');
+  const folderId=PropertiesService.getScriptProperties().getProperty('DT_SCREENSHOTS_FOLDER_ID');
+  if(!folderId)throw Error('В свойствах Apps Script нужно указать существующую приватную папку DT_SCREENSHOTS_FOLDER_ID.');
+  const folder=DriveApp.getFolderById(folderId);
+  if(folder.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Папка не приватная.');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sh=db_().getSheetByName('Mistakes'),all=sh.getDataRange().getValues(),id='unified:'+requestId;
+    if(all.some(r=>String(r[0])===id||String(r[22]||'').includes(id+' ')))return {ok:true};
+    const q=all.findIndex((r,i)=>i>0&&String(r[13]).toUpperCase()===code);
+    const bytes=Utilities.base64Decode(m[2]);if(bytes.length>4000000)throw Error('Снимок слишком большой.');
+    const f=folder.createFile(Utilities.newBlob(bytes,'image/'+m[1],code+'_'+requestId+'.'+(m[1]==='jpeg'?'jpg':m[1])));
+    const url=f.getUrl(),stamp=id+' '+url;
+    if(q>0){
+      const r=all[q],old=String(r[22]||'');
+      sh.getRange(q+1,23).setValue(old?old+'\n'+stamp:stamp);
+      sh.getRange(q+1,21).setValue((Number(r[20])||1)+1);
+      sh.getRange(q+1,8,1,3).setValues([[0,today_(),'active']]);
+    }else{
+      const row=Array(23).fill('');row[0]=id;row[1]=today_();row[2]='unclassified';row[3]=safeText_(note)||'Скриншот: требуется проверка вопроса и ответов';row[6]=url;row[7]=0;row[8]=today_();row[9]='active';row[11]=0;row[12]='pending_manual';row[13]=code;row[16]=f.getId();row[20]=1;row[22]=stamp;sh.appendRow(row);
+    }
+    SpreadsheetApp.flush();return {ok:true};
   }finally{lock.releaseLock();}
 }
