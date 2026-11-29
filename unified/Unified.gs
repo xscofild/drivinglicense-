@@ -33,7 +33,7 @@ function data_(){
     const code=String(r[13]||((String(r[3]).match(/\d\.\d\.\d{2}-\d{3}(?:-M)?/)||[])[0]||'')), b=bank.get(code);
     const type=b?String(b[2]):'', source=b?String(b[11]):'';
     const valid=!!b&&['choice','number'].includes(type)&&!!b[4]&&normalizeAnswer(type,b[8])!==null&&(type==='number'||b.slice(5,8).every(Boolean));
-    return {id:String(r[0]),code,topic:String(r[2]),due:iso_(r[8]),status:String(r[9]),wrong:Number(r[11])||0,repeats:Number(r[20])||0,points:b?Number(b[1])||0:Number(r[19])||0,ready:valid&&source!=='video_still',source,note:String(r[3]),bank:b};
+    return {id:String(r[0]),code,topic:String(r[2]),due:iso_(r[8]),status:String(r[9]),wrong:Number(r[11])||0,repeats:Number(r[20])||0,points:b?Number(b[1])||0:Number(r[19])||0,ready:valid&&source!=='video_still',source,note:String(r[3]),photoUrl:String(r[6]||''),bank:b};
   });
 }
 function dashboard(){
@@ -85,7 +85,7 @@ function gradeReview(sid,index,answer){
 
 function safeText_(value){const s=String(value||'').trim().slice(0,2000);return /^[=+\-@]/.test(s)?"'"+s:s;}
 function manualQueue(){
-  return data_().filter(q=>!q.ready&&q.status!=='closed').map(q=>({code:q.code,note:q.note,source:q.source}));
+  return data_().filter(q=>!q.ready&&q.status!=='closed').map(q=>({code:q.code,note:q.note,source:q.source,photoUrl:/^https:\/\/(drive|docs)\.google\.com\//.test(q.photoUrl)?q.photoUrl:''}));
 }
 function savePractice(program,correct,points,requestId){
   if(!['school','special'].includes(program)||!/^[a-z0-9-]{12,80}$/.test(String(requestId)))throw Error('Некорректная запись.');
