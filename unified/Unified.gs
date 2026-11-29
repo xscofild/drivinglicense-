@@ -91,7 +91,7 @@ function gradeReviewInternal_(sid,index,answer){
 
 function safeText_(value){const s=String(value||'').trim().slice(0,2000);return /^[=+\-@]/.test(s)?"'"+s:s;}
 function manualQueue(){
-  return data_().filter(q=>!q.ready&&q.status!=='closed').map(q=>({code:q.code,note:q.note,source:q.source,photoUrl:/^https:\/\/(drive|docs)\.google\.com\//.test(q.photoUrl)?q.photoUrl:''}));
+  return data_().filter(q=>!q.ready&&q.status!=='closed').map(q=>({code:q.code,note:q.note,source:q.source,canVerify:!q.bank,photoUrl:/^https:\/\/(drive|docs)\.google\.com\//.test(q.photoUrl)?q.photoUrl:''}));
 }
 function savePractice(program,correct,points,requestId){
   if(!['school','special'].includes(program)||!/^[a-z0-9-]{12,80}$/.test(String(requestId)))throw Error('Некорректная запись.');
@@ -204,4 +204,25 @@ function readScreenshot(dataUrl){
     if(out.getResponseCode()>=300)throw Error('Текст не распознан. Введи номер вручную.');
     const text=out.getContentText().trim().slice(0,6000);return {text,codes:extractCode_(text)};
   }finally{if(fileId){try{DriveApp.getFileById(fileId).setTrashed(true);}catch(e){console.warn('OCR temp cleanup failed');}}}
+}
+
+function validateVerified_(input){
+  const q=input||{},code=String(q.code||'').trim().toUpperCase(),type=String(q.type||''),points=Number(q.points),key=normalizeAnswer(type,q.key);
+  if(!/^[12]\.\d\.\d{2}-\d{3}(?:-[A-Z0-9]+)?$/.test(code)||!['choice','number'].includes(type)||![2,3,4,5].includes(points)||key===null||q.confirm!==true)throw Error('Проверь номер, баллы, тип, ответ и подтверждение.');
+  const question=String(q.question||'').trim(),explanation=String(q.explanation||'').trim(),options=Array.isArray(q.options)?q.options.map(x=>String(x||'').trim()):[];
+  if(!question||!explanation||question.length>2000||explanation.length>2000||(type==='choice'&&(options.length!==3||options.some(x=>!x||x.length>1000))))throw Error('Заполни вопрос, варианты и объяснение.');
+  if(!['behavior','technology','signs','danger','environment'].includes(q.topic))throw Error('Выбери тему.');
+  return {code,type,points,key,question,explanation,options:type==='choice'?options:['','',''],topic:q.topic};
+}
+function saveVerifiedQuestion(input){
+  const q=validateVerified_(input),lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const ss=db_(),bank=ss.getSheetByName('QuizBank'),mistakes=ss.getSheetByName('Mistakes'),rows=mistakes.getDataRange().getValues(),idx=rows.findIndex((r,i)=>i>0&&String(r[13]).toUpperCase()===q.code);
+    if(idx<1)throw Error('Сначала сохрани скриншот ошибки.');
+    const existing=bank.getDataRange().getValues().find((r,i)=>i>0&&String(r[0]).toUpperCase()===q.code);
+    if(existing)throw Error('Этот вопрос уже есть в базе; существующий ключ не перезаписывается.');
+    bank.appendRow([q.code,q.points,q.type,'',safeText_(q.question),...q.options.map(safeText_),q.key,'',safeText_(q.explanation),'adapted']);
+    mistakes.getRange(idx+1,3).setValue(q.topic);mistakes.getRange(idx+1,5).setValue(safeText_(q.explanation));mistakes.getRange(idx+1,13).setValue('manual_verified');mistakes.getRange(idx+1,20).setValue(q.points);SpreadsheetApp.flush();
+    return {ok:true};
+  }finally{lock.releaseLock();}
 }
