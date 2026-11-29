@@ -2,8 +2,8 @@
  * Existing Code.gs hooks: return quizStart_(); and if (quizCallback_(cb)) return;
  * Question bank: QuizBank sheet. Existing Mistakes and Reviews are preserved.
  */
-function quizState_(){try{return JSON.parse(p_('QUIZ_V3_'+p_('CHAT_ID'))||'null');}catch(e){return null;}}
-function quizSave_(s){props_().setProperty('QUIZ_V3_'+p_('CHAT_ID'),JSON.stringify(s));}
+function quizState_(){try{return JSON.parse(p_('QUIZ_V4_'+p_('CHAT_ID'))||'null');}catch(e){return null;}}
+function quizSave_(s){props_().setProperty('QUIZ_V4_'+p_('CHAT_ID'),JSON.stringify(s));}
 function quizDate_(v){return v instanceof Date?Utilities.formatDate(v,CFG.TZ,'yyyy-MM-dd'):String(v||'').slice(0,10);}
 function quizBank_(){
   const sh=sheet_('QuizBank');
@@ -16,7 +16,8 @@ function quizRows_(){return sheet_('Mistakes').getDataRange().getValues().slice(
 })).filter(r=>r.id);}
 function quizReviews_(){return sheet_('Reviews').getDataRange().getValues().slice(1);}
 function quizLast_(id,rows){return rows.slice().reverse().find(r=>String(r[1])===id);}
-function quizLatestAnswer_(id,rows,fallback){const r=rows.slice().reverse().find(r=>String(r[1])===id&&String(r[5]||'').trim());return r?String(r[5]):fallback;}
+function coachAnswerText_(v,type){if(v instanceof Date||v===null||v===undefined)return '';const s=String(v).trim();if(type==='choice')return /^[1-3](?:\s*,\s*[1-3]){0,2}$/.test(s)?s.split(',').map(x=>x.trim()).join(', '):'';return /^-?\d+(?:[.,]\d+)?$/.test(s)?s:'';}
+function quizLatestAnswer_(id,rows,fallback,type){const r=rows.slice().reverse().find(r=>String(r[1])===id&&coachAnswerText_(r[5],type));return (r?coachAnswerText_(r[5],type):coachAnswerText_(fallback,type))||'нет данных';}
 function coachLimit_(){
   const rows=sheet_('Settings').getDataRange().getValues(),v=rows.find(r=>String(r[0])==='review_target');
   const n=Number(v&&v[1]);return Number.isInteger(n)&&n>=5&&n<=20?n:20;
@@ -40,7 +41,7 @@ function coachMenu_(){
   rows.push([btn_('📐 Формулы','q3|coach|formulas'),btn_('⚙️ Техника','q3|coach|tech')],
     [btn_('🚦 Знаки и правила','q3|coach|signs'),btn_('⚠️ Опасности','q3|coach|danger')],
     [btn_('📅 Сегодня','today'),btn_('📊 Прогресс','progress')]);
-  send_('<b>🧠 Умная подготовка</b>\n\n'+(n?'К повторению сейчас: <b>'+n+'</b>':'✅ На сегодня нет готовых вопросов.')+
+  send_('<b>🧠 Умная подготовка · V4</b>\n\n'+(n?'К повторению сейчас: <b>'+n+'</b>':'✅ На сегодня нет готовых вопросов.')+
     (p.left?'\nВ очереди после блока: '+p.left:'')+(p.unprepared?'\nВидео или неполные карточки: '+p.unprepared+' — проверяй в оригинале.':'')+
     '\n\nНе повторяем уже отвеченное сегодня. Выбирай формулы и правила по необходимости.',rows);
 }
@@ -114,7 +115,7 @@ function quizFeedback_(s,q){
     const mark=correct?(selected?'✅':'🟡 Пропущен:'):(selected?'❌ Лишний:':'▫️');
     return mark+' '+(i+1)+'. '+esc_(a);
   }).join('\n')+'\n\n';
-  let text='<b>'+(ok?'✅ Правильно':'❌ Неправильно · '+q.points+' балла')+'</b> · '+(s.index+1)+'/'+s.items.length+'\n\n'+esc_(q.question)+'\n\n'+options+'<b>Твой ответ:</b> '+esc_(quizSelected_(s,q))+'\n<b>Правильно:</b> '+esc_(quizCorrect_(q))+'\n\n👉 '+esc_(q.ex)+(extra?'\n'+esc_(extra):'');
+  let text='<b>'+(ok?'✅ Правильно':'❌ Неправильно · '+q.points+' балла')+'</b> · '+(s.index+1)+'/'+s.items.length+'\n\n'+esc_(q.question)+'\n\n'+options+'<b>Твой ответ:</b> '+esc_(quizSelected_(s,q))+'\n<b>Правильно:</b> '+esc_(quizCorrect_(q))+'\n<b>Прошлый ответ:</b> '+esc_(coachAnswerText_(s.prev,q.type)||'нет данных')+'\n\n👉 '+esc_(q.ex)+(extra?'\n'+esc_(extra):'');
   const hint=ok?'':coachHint_(q.code);if(hint&&hint!==q.ex)text+='\n\n💡 '+esc_(hint);
   const buttons=[[btn_('Дальше →',p+'next'),btn_('Завершить',p+'end')]];
   if(m&&m.url)buttons.push([{text:'Исходный скриншот',url:m.url}]);
@@ -137,7 +138,7 @@ function quizGrade_(s){
   else {
     const sh=sheet_('Reviews');
     if(!sh.getRange(1,6).getValue())sh.getRange(1,6,1,6).setValues([['Selected answer','Correct answer','Mode','Attempt ID','Stage after','Wrong count after']]);
-    s.prev=quizLatestAnswer_(m.id,reviews,q.old);quizSave_(s);
+    s.prev=quizLatestAnswer_(m.id,reviews,q.old,q.type);quizSave_(s);
     sh.appendRow([new Date(),m.id,CFG.TOPICS[m.topic]||m.topic,ok?'know':'not_known',due,quizSelected_(s,q),quizCorrect_(q),s.repeats?'immediate_retry':s.mode,key,stage,wrong]);
   }
   const sh=sheet_('Mistakes');sh.getRange(m.row,8,1,5).setValues([[stage,due,m.status,today_(),wrong]]);
