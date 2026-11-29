@@ -42,9 +42,10 @@ function dashboard(){
   return {date:d,total:active.length,due:active.filter(q=>q.due&&q.due<=d).length,ready:active.filter(q=>q.ready).length,manual:active.filter(q=>!q.ready).length,reviews:rows_('Reviews').filter(r=>r[1]).length,results:rows_('Results').filter(r=>r[0]).length,plan:plan?{phase:String(plan[2]),school:String(plan[3]),special:String(plan[4]),focus:String(plan[5]),schoolDone:plan[6]===true||String(plan[6]).toUpperCase()==='TRUE',specialDone:plan[7]===true||String(plan[7]).toUpperCase()==='TRUE'}:null,topics:Object.values(topics).sort((a,b)=>b.wrong-a.wrong||b.count-a.count)};
 }
 function startReview(mode){
-  if(!['due','all'].includes(mode))throw Error('Неизвестный режим.');
-  const items=orderQuestions(data_(),today_(),mode).map(q=>({id:q.id,code:q.code}));
+  if(!['due','all','mock'].includes(mode))throw Error('Неизвестный режим.');
+  const items=(mode==='mock'?mockSelection_(data_()):orderQuestions(data_(),today_(),mode)).map(q=>({id:q.id,code:q.code}));
   const sid=Utilities.getUuid();CacheService.getUserCache().put('DT_'+sid,JSON.stringify(items),21600);
+  CacheService.getUserCache().put('DT_MODE_'+sid,mode,21600);
   return {sid,items};
 }
 function sessionItem_(sid,index){const raw=CacheService.getUserCache().get('DT_'+sid);if(!raw)throw Error('Сессия истекла. Начни повторение заново.');const item=JSON.parse(raw)[index];if(!item)throw Error('Вопрос не найден.');return item;}
@@ -57,6 +58,10 @@ function getQuestion(sid,index){
 }
 function formatAnswer_(type,key){return type==='number'?String(key):[0,1,2].filter(i=>Number(key)&(1<<i)).map(i=>i+1).join(', ');}
 function gradeReview(sid,index,answer){
+  if(CacheService.getUserCache().get('DT_MODE_'+sid)==='mock')throw Error('Сначала завершите тренировочный экзамен.');
+  return gradeReviewInternal_(sid,index,answer);
+}
+function gradeReviewInternal_(sid,index,answer){
   const item=sessionItem_(sid,index), key='unified:'+sid+':'+index;
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try {
@@ -137,4 +142,64 @@ function registerScreenshot(code,note,dataUrl,requestId){
     }
     SpreadsheetApp.flush();return {ok:true};
   }finally{lock.releaseLock();}
+}
+
+function mockSelection_(data){
+  const pool=data.filter(q=>q.ready&&q.source==='original'&&q.status!=='closed'&&[2,3,4,5].includes(q.points));
+  const unique=Array.from(new Map(pool.map(q=>[q.code,q])).values());
+  const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  function combinations(a,count){
+    const dp=Array.from({length:count+1},()=>new Map());dp[0].set(0,[]);
+    for(const q of shuffle(a))for(let n=count;n>0;n--)for(const [sum,prev] of dp[n-1])if(!dp[n].has(sum+q.points))dp[n].set(sum+q.points,prev.concat(q));
+    return dp[count];
+  }
+  const base=combinations(unique.filter(q=>q.code.startsWith('1.')),20),extra=combinations(unique.filter(q=>q.code.startsWith('2.')),10);
+  const pairs=[...base.keys()].filter(x=>extra.has(110-x));
+  if(!pairs.length)throw Error('В проверенной базе пока нет подходящего набора из 30 вопросов на 110 баллов (20 базовых и 10 категории B). Используй обычное повторение.');
+  const p=pairs[Math.floor(Math.random()*pairs.length)];return shuffle(base.get(p)).concat(shuffle(extra.get(110-p)));
+}
+function mockPassed_(points,fives){return points<=10&&fives<2;}
+function finishMock(sid,answers){
+  if(CacheService.getUserCache().get('DT_MODE_'+sid)!=='mock')throw Error('Сессия истекла.');
+  const raw=CacheService.getUserCache().get('DT_'+sid),items=raw?JSON.parse(raw):[];
+  if(items.length!==30||!Array.isArray(answers)||answers.length!==30)throw Error('Нужно ответить на все 30 вопросов.');
+  const qs=data_(), prepared=items.map((item,k)=>{
+    const q=qs.find(x=>x.id===item.id&&x.code===item.code);
+    if(!q||!q.ready||normalizeAnswer(String(q.bank[2]),answers[k])===null)throw Error('Проверь ответ '+(k+1));
+    return q;
+  });
+  const result={correct:0,points:0,fives:0,details:[]};
+  for(let k=0;k<30;k++){
+    const q=prepared[k],out=gradeReviewInternal_(sid,k,answers[k]);
+    if(out.ok)result.correct++;else{result.points+=out.points;if(out.points===5)result.fives++;result.details.push({code:q.code,question:String(q.bank[4]),correct:out.correct,explanation:out.explanation,points:out.points});}
+  }
+  result.passed=mockPassed_(result.points,result.fives);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sh=db_().getSheetByName('Results'),id='unified-mock:'+sid;
+    if(!sh.getDataRange().getValues().some(r=>String(r[8])===id))sh.appendRow([new Date(),today_(),'','unified_mock',result.correct,result.points,result.passed?'Да':'Нет','Тренировочный экзамен из личной базы, НЕ официальный; 5-балльных ошибок: '+result.fives,id]);
+  }finally{lock.releaseLock();}
+  return result;
+}
+function extractCode_(text){
+  const codes=String(text||'').replace(/[–—−]/g,'-').match(/\b[12]\s*\.\s*\d\s*\.\s*\d{2}\s*-\s*\d{3}(?:\s*-\s*[A-Z])?\b/gi)||[];
+  return [...new Set(codes.map(c=>c.replace(/\s/g,'').toUpperCase()))];
+}
+function readScreenshot(dataUrl){
+  const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if(!m||m[2].length>5600000)throw Error('Изображение до 4 МБ.');
+  const bytes=Utilities.base64Decode(m[2]);if(bytes.length>4000000)throw Error('Изображение слишком большое.');
+  const folderId=PropertiesService.getScriptProperties().getProperty('DT_SCREENSHOTS_FOLDER_ID');
+  if(!folderId||DriveApp.getFolderById(folderId).getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Нужна приватная папка.');
+  const boundary='dt_'+Utilities.getUuid(),mime='image/'+m[1],headers={Authorization:'Bearer '+ScriptApp.getOAuthToken()};
+  const prefix='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:'DriveTheory OCR temp',mimeType:'application/vnd.google-apps.document',parents:[folderId]})+'\r\n--'+boundary+'\r\nContent-Type: '+mime+'\r\n\r\n';
+  const suffix='\r\n--'+boundary+'--\r\n';let fileId='';
+  try{
+    const res=UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=ru&fields=id',{method:'post',contentType:'multipart/related; boundary='+boundary,payload:Utilities.newBlob(prefix).getBytes().concat(bytes,Utilities.newBlob(suffix).getBytes()),headers,muteHttpExceptions:true});
+    if(res.getResponseCode()>=300)throw Error('OCR Google недоступен ('+res.getResponseCode()+'). Введи номер вручную.');
+    fileId=JSON.parse(res.getContentText()).id;
+    const out=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(fileId)+'/export?mimeType=text%2Fplain',{headers,muteHttpExceptions:true});
+    if(out.getResponseCode()>=300)throw Error('Текст не распознан. Введи номер вручную.');
+    const text=out.getContentText().trim().slice(0,6000);return {text,codes:extractCode_(text)};
+  }finally{if(fileId){try{DriveApp.getFileById(fileId).setTrashed(true);}catch(e){console.warn('OCR temp cleanup failed');}}}
 }
