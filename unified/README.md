@@ -8,10 +8,11 @@ Single source of truth: the existing spreadsheet with Plan, Mistakes, QuizBank, 
 3. Copy Unified.gs into a script file, and Unified.html into an HTML file named Unified (without extension in Apps Script).
 4. In a new bound project run setupUnified once and authorize access. For standalone project with the private property already set, skip setupUnified.
 5. Deploy → New deployment → Web app → Execute as: Me → Who has access: Only myself. Never select Anyone. Open the private /exec URL. Use it in your browser or bookmark it. It is not a Telegram Mini App deployment.
-6. Verify dashboard, then answer a test review and verify the corresponding Reviews row and Mistakes due date. Do not use the bot and web app concurrently during rollout: independent Apps Script locks cannot serialize across projects.
+6. Optional screenshot intake: set DT_SCREENSHOTS_FOLDER_ID in Script properties to the ID of your existing private screenshots folder. No public sharing.
+7. Verify dashboard, then answer a test review and verify the corresponding Reviews row and Mistakes due date. Do not use the bot and web app concurrently during rollout: independent Apps Script locks cannot serialize across projects.
 
 ## Scope
-Dashboard, current plan, weak topics, adaptive review (due or up to 50 distinct questions), multiple selection and numeric grading, clean private Drive images, source warnings, next review date, answer logging. Video-still questions excluded from automatic review. Official mock exams remain in the licensed school app. No automatic import, OCR, full catalogue, or Telegram integration claimed. For the official catalogue: https://fahrerlaubnis.tuev-dekra.de/ . 
+Dashboard, current plan, weak topics, adaptive review (due or up to 50 distinct questions), multiple selection and numeric grading, clean private Drive images, source warnings, next review date, answer logging. Video-still questions excluded from automatic review. Official mock exams remain in the licensed school app. Manual result entry for 30-question training and private screenshot intake (question code required); new screenshot questions stay pending until verified in QuizBank. No automatic import, OCR, full catalogue, or Telegram integration claimed. For the official catalogue: https://fahrerlaubnis.tuev-dekra.de/ . 
 
 ## QA
 Nine pure-logic checks were executed for answer validation, numeric normalization, grading, review dates, year rollover, filtering and deduplication. Live Apps Script deployment and browser integration must be tested by owner. No data migration. Keep the existing bot active until verification; do not run simultaneous reviews across interfaces.
