@@ -43,10 +43,11 @@ function dashboard(){
 }
 function startReview(mode){
   if(!['due','all','mock'].includes(mode))throw Error('Неизвестный режим.');
-  const items=(mode==='mock'?mockSelection_(data_()):orderQuestions(data_(),today_(),mode)).map(q=>({id:q.id,code:q.code}));
+  const selected=mode==='mock'?mockSelection_(data_()):orderQuestions(data_(),today_(),mode);
+  const items=selected.map(q=>({id:q.id,code:q.code}));
   const sid=Utilities.getUuid();CacheService.getUserCache().put('DT_'+sid,JSON.stringify(items),21600);
   CacheService.getUserCache().put('DT_MODE_'+sid,mode,21600);
-  return {sid,items};
+  return {sid,items,maxPoints:selected.reduce((sum,q)=>sum+q.points,0)};
 }
 function sessionItem_(sid,index){const raw=CacheService.getUserCache().get('DT_'+sid);if(!raw)throw Error('Сессия истекла. Начни повторение заново.');const item=JSON.parse(raw)[index];if(!item)throw Error('Вопрос не найден.');return item;}
 function getQuestion(sid,index){
@@ -154,9 +155,10 @@ function mockSelection_(data){
     return dp[count];
   }
   const base=combinations(unique.filter(q=>q.code.startsWith('1.')),20),extra=combinations(unique.filter(q=>q.code.startsWith('2.')),10);
-  const pairs=[...base.keys()].filter(x=>extra.has(110-x));
-  if(!pairs.length)throw Error('В проверенной базе пока нет подходящего набора из 30 вопросов на 110 баллов (20 базовых и 10 категории B). Используй обычное повторение.');
-  const p=pairs[Math.floor(Math.random()*pairs.length)];return shuffle(base.get(p)).concat(shuffle(extra.get(110-p)));
+  const pairs=[...base.keys()].flatMap(x=>[...extra.keys()].map(y=>({x,y,diff:Math.abs(x+y-110)}))).sort((a,b)=>a.diff-b.diff);
+  if(!pairs.length)throw Error('Недостаточно проверенных вопросов для набора 20 базовых + 10 категории B.');
+  const best=pairs.filter(p=>p.diff===pairs[0].diff),p=best[Math.floor(Math.random()*best.length)];
+  return shuffle(base.get(p.x)).concat(shuffle(extra.get(p.y)));
 }
 function mockPassed_(points,fives){return points<=10&&fives<2;}
 function finishMock(sid,answers){
@@ -168,7 +170,7 @@ function finishMock(sid,answers){
     if(!q||!q.ready||normalizeAnswer(String(q.bank[2]),answers[k])===null)throw Error('Проверь ответ '+(k+1));
     return q;
   });
-  const result={correct:0,points:0,fives:0,details:[]};
+  const result={correct:0,points:0,fives:0,details:[],maxPoints:prepared.reduce((sum,q)=>sum+q.points,0)};
   for(let k=0;k<30;k++){
     const q=prepared[k],out=gradeReviewInternal_(sid,k,answers[k]);
     if(out.ok)result.correct++;else{result.points+=out.points;if(out.points===5)result.fives++;result.details.push({code:q.code,question:String(q.bank[4]),correct:out.correct,explanation:out.explanation,points:out.points});}
@@ -177,7 +179,7 @@ function finishMock(sid,answers){
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try{
     const sh=db_().getSheetByName('Results'),id='unified-mock:'+sid;
-    if(!sh.getDataRange().getValues().some(r=>String(r[8])===id))sh.appendRow([new Date(),today_(),'','unified_mock',result.correct,result.points,result.passed?'Да':'Нет','Тренировочный экзамен из личной базы, НЕ официальный; 5-балльных ошибок: '+result.fives,id]);
+    if(!sh.getDataRange().getValues().some(r=>String(r[8])===id))sh.appendRow([new Date(),today_(),'','unified_mock',result.correct,result.points,result.passed?'Да':'Нет','Тренировочный экзамен из личной базы, НЕ официальный; максимум '+result.maxPoints+'; 5-балльных ошибок: '+result.fives,id]);
   }finally{lock.releaseLock();}
   return result;
 }
