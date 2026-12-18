@@ -5,20 +5,21 @@
 - **Подготовлено:** код полноценного Telegram-бота и личная Google-таблица.
 - **Пока не активировано:** приём Telegram-сообщений, кнопки, сохранение результатов и фото. Для этого необходимо один раз развернуть Google Apps Script.
 - Старый Telegram-бот из GitHub Actions **по-прежнему отправляет только утренние сообщения**. Отключи его после проверки новой версии, чтобы не получать дубликаты.
-- Токены, ID пользователя и скриншоты **не добавляй в публичный репозиторий**.
+- Токены, ID пользователя, идентификатор таблицы и скриншоты **не добавляй в публичный репозиторий**. `SHEET_ID` задаётся только в Script Properties.
 
 ## Установка (удобнее сделать с компьютера)
 
-1. Открой личную [Google-таблицу](https://docs.google.com/spreadsheets/d/12ymu4hUvVTWbc0akJ9UPyDOansg31K7nc6qqeA6qLWI/edit). У неё уже есть шесть вкладок: **Plan**, **Results**, **Mistakes**, **Reviews**, **Settings**, **Dashboard**.
+1. Создай или открой свою Google-таблицу и не делай её публичной. Назови вкладки: **Plan**, **Results**, **Mistakes**, **Reviews**, **Settings**, **Dashboard**. Скопируй идентификатор из адреса `https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit` — это фрагмент между `/d/` и `/edit`.
 2. Выбери **Extensions → Apps Script**. Удали код-заглушку в `Code.gs` и вставь содержимое [Code.gs](./Code.gs). Сохрани.
 3. В Apps Script нажми **Project Settings (⚙️) → Script Properties → Add script property**. Добавь:
+   - `SHEET_ID` = идентификатор таблицы из шага 1. Код читает его через `PropertiesService.getScriptProperties().getProperty('SHEET_ID')` (тот же доступ к Script Properties, что у `BOT_TOKEN` и `CHAT_ID`) и не хранит значение в репозитории.
    - `BOT_TOKEN` = токен от **@BotFather**.
    - `CHAT_ID` = твой числовой Telegram ID.
-   Эти значения уже сохранены в GitHub Actions Secrets, но GitHub **не показывает их после сохранения**. Секреты нужно внести отдельно сюда.
+   Эти значения не сохраняй в репозитории. `BOT_TOKEN` и `CHAT_ID` уже могут быть в GitHub Actions Secrets, но GitHub **не показывает их после сохранения**. Секреты нужно внести отдельно сюда.
 4. В редакторе выбери функцию **`setupBackend`** и нажми **Run**. Разреши скрипту доступ к собственной таблице, папке с фото и Telegram HTTP API.
 5. **Deploy → New deployment → Select type: Web app**. Выбери **Execute as: Me**, **Who has access: Anyone**. Нажми **Deploy** и скопируй URL, заканчивающийся на `/exec`.
 6. Вернись в **Project Settings → Script Properties**, добавь `WEB_APP_URL` = URL из шага 5. В редакторе выбери **`activateWebhook`** и нажми **Run**.
-7. В личном чате с [@XscofildDriveTheoryBot](https://t.me/XscofildDriveTheoryBot) отправь `/today`, `/progress`, затем попробуй скриншот ошибки. Если бот отвечает и сохраняет данные в Sheet — всё работает.
+7. В личном чате со своим ботом отправь `/today`, `/progress`, затем попробуй скриншот ошибки. Если бот отвечает и сохраняет данные в таблицу — всё работает.
 
 **Внимание:** не отправляй значения токена и WEBHOOK_KEY в ChatGPT или GitHub. Web app с доступом Anyone защищает операции секретом в webhook URL и проверяет твой Telegram chat ID. Саму Google-таблицу и папку с фото не делай публичными.
 
@@ -46,4 +47,4 @@
 - Если OCR не сработал, фото остаётся сохранено и можно выбрать тему вручную. Изображения не публикуются, OCR выполняется средствами твоего Google Drive.
 - Повторение начинается после подтверждения темы; ошибка остаётся в закрытом Google Sheets и фото в Google Drive.
 
-**Чтобы включить обновление:** замени код в Apps Script на актуальный [Code.gs](./Code.gs), затем **Deploy → Manage deployments → Edit → New version → Deploy**. `BOT_TOKEN`, `CHAT_ID`, `WEB_APP_URL` и `setupBackend` повторно вводить или запускать не надо. Потом отправь один тестовый скриншот и проверь, приходит ли карточка с кнопками. Если OCR недоступен, кнопка ручного выбора всё равно работает.
+**Чтобы включить обновление:** замени код в Apps Script на актуальный [Code.gs](./Code.gs), затем **Deploy → Manage deployments → Edit → New version → Deploy**. Если `SHEET_ID` ещё не задан, добавь его в Script Properties до проверки. `SHEET_ID`, `BOT_TOKEN`, `CHAT_ID`, `WEB_APP_URL` повторно вводить не надо, когда они уже есть; `setupBackend` заново не запускай. Потом отправь один тестовый скриншот и проверь, приходит ли карточка с кнопками. Если OCR недоступен, кнопка ручного выбора всё равно работает.
