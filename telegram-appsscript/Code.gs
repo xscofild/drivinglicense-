@@ -2,12 +2,10 @@
  * DriveTheory B Telegram Coach • Nov–Dec 2026
  * Backend: Google Apps Script + private Google Sheets + private Drive folder.
  * No token or personal data in the public GitHub repo.
- * Sheet: https://docs.google.com/spreadsheets/d/12ymu4hUvVTWbc0akJ9UPyDOansg31K7nc6qqeA6qLWI
- * Manual setup: BOT_TOKEN and CHAT_ID in Script Properties; run setupBackend;
+ * Manual setup: BOT_TOKEN, CHAT_ID, and SHEET_ID in Script Properties; run setupBackend;
  * deploy as Web app; save WEB_APP_URL in Script Properties; run activateWebhook.
  */
 const CFG = Object.freeze({
-  SHEET_ID: '12ymu4hUvVTWbc0akJ9UPyDOansg31K7nc6qqeA6qLWI',
   TZ: 'Europe/Berlin',
   BOT_NAME: 'DriveTheory B Coach',
   REVIEW_STEPS: [3, 4, 7, 14, 30],
@@ -33,7 +31,9 @@ function datePlus_(dateIso, days) {
   return d.toISOString().slice(0, 10);
 }
 function sheet_(name) {
-  const sh = SpreadsheetApp.openById(CFG.SHEET_ID).getSheetByName(name);
+  const sheetId = p_('SHEET_ID');
+  if (!sheetId) throw new Error('SHEET_ID is not configured');
+  const sh = SpreadsheetApp.openById(sheetId).getSheetByName(name);
   if (!sh) throw new Error('Missing sheet: ' + name);
   return sh;
 }
@@ -409,9 +409,9 @@ function processPendingOcr(){
   }
   if(mistakes_().some(m=>m.ocrStatus==='pending'))scheduleOcr_();
 }
-/** Run once after adding BOT_TOKEN and CHAT_ID under Project Settings → Script properties. */
+/** Run once after adding BOT_TOKEN, CHAT_ID, and SHEET_ID under Project Settings → Script properties. */
 function setupBackend(){
-  if(!p_('BOT_TOKEN')||!p_('CHAT_ID'))throw new Error('Add BOT_TOKEN and CHAT_ID in Script Properties first');
+  if(!p_('BOT_TOKEN')||!p_('CHAT_ID')||!p_('SHEET_ID'))throw new Error('Add BOT_TOKEN, CHAT_ID, and SHEET_ID in Script Properties first');
   if(!p_('WEBHOOK_KEY'))props_().setProperty('WEBHOOK_KEY',Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''));
   if(!p_('PHOTO_FOLDER_ID')){
     const f=DriveApp.createFolder('DriveTheory Bot — Private Mistake Screenshots 2026');
